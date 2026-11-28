@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
 import 'yolo_processor.dart';
@@ -23,7 +22,6 @@ class _DetectionPageState extends State<DetectionPage> with WidgetsBindingObserv
   YoloProcessor? _processor;
   List<CameraDescription> _cameras = const [];
   int _cameraIndex = 0;
-  CameraDescription? _cameraDescription;
   bool _initializing = true;
   bool _detecting = false;
   bool _processingFrame = false;
@@ -41,6 +39,7 @@ class _DetectionPageState extends State<DetectionPage> with WidgetsBindingObserv
   int _imageHeight = 1;
   double _confThreshold = 0.25;
   double _iouThreshold = 0.45;
+  bool _controlsVisible = true;
 
   @override
   void initState() {
@@ -165,7 +164,6 @@ class _DetectionPageState extends State<DetectionPage> with WidgetsBindingObserv
     final nextIndex = index ?? _cameraIndex;
     _cameraIndex = nextIndex.clamp(0, _cameras.length - 1);
     final camera = _cameras[_cameraIndex];
-    _cameraDescription = camera;
     final old = _camera;
     _camera = null;
     if (old != null) {
@@ -237,17 +235,6 @@ class _DetectionPageState extends State<DetectionPage> with WidgetsBindingObserv
     _processingFrame = true;
     try {
       final detections = await _processor!.processCameraImage(image);
-      final controller = _camera;
-      final sensorOrientation = _cameraDescription?.sensorOrientation ?? 0;
-      final rotation = controller == null
-          ? 0
-          : (sensorOrientation + _quarterTurns(controller.value.deviceOrientation) * 90) % 360;
-      final display = detections
-          .map((d) => _rotateDetection(d, rotation, image.width, image.height))
-          .toList();
-      final swapped = rotation == 90 || rotation == 270;
-      final displayWidth = swapped ? image.height : image.width;
-      final displayHeight = swapped ? image.width : image.height;
       _frameCount++;
       final now = DateTime.now();
       final elapsed = now.difference(_fpsWindow).inMilliseconds;
@@ -258,9 +245,9 @@ class _DetectionPageState extends State<DetectionPage> with WidgetsBindingObserv
       }
       if (mounted) {
         setState(() {
-          _detections = display;
-          _imageWidth = displayWidth;
-          _imageHeight = displayHeight;
+          _detections = detections;
+          _imageWidth = image.width;
+          _imageHeight = image.height;
         });
       }
     } catch (e) {
@@ -270,107 +257,92 @@ class _DetectionPageState extends State<DetectionPage> with WidgetsBindingObserv
     }
   }
 
-  bool _isLandscape(DeviceOrientation orientation) {
-    return orientation == DeviceOrientation.landscapeLeft ||
-        orientation == DeviceOrientation.landscapeRight;
-  }
-
-  int _quarterTurns(DeviceOrientation orientation) {
-    switch (orientation) {
-      case DeviceOrientation.portraitUp:
-        return 0;
-      case DeviceOrientation.landscapeRight:
-        return 1;
-      case DeviceOrientation.portraitDown:
-        return 2;
-      case DeviceOrientation.landscapeLeft:
-        return 3;
-    }
-  }
-
-  Detection _rotateDetection(Detection d, int rotation, int width, int height) {
-    switch (rotation) {
-      case 90:
-        return Detection(
-          x1: (height - d.y2).toDouble(),
-          y1: d.x1,
-          x2: (height - d.y1).toDouble(),
-          y2: d.x2,
-          score: d.score,
-          classId: d.classId,
-        );
-      case 180:
-        return Detection(
-          x1: (width - d.x2).toDouble(),
-          y1: (height - d.y2).toDouble(),
-          x2: (width - d.x1).toDouble(),
-          y2: (height - d.y1).toDouble(),
-          score: d.score,
-          classId: d.classId,
-        );
-      case 270:
-        return Detection(
-          x1: d.y1,
-          y1: (width - d.x2).toDouble(),
-          x2: d.y2,
-          y2: (width - d.x1).toDouble(),
-          score: d.score,
-          classId: d.classId,
-        );
-      default:
-        return d;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final camera = _camera;
+    final screen = MediaQuery.sizeOf(context);
+    final frameWidth = _imageWidth > 1 ? _imageWidth.toDouble() : screen.width;
+    final frameHeight = _imageHeight > 1 ? _imageHeight.toDouble() : screen.height;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Live ONNX Detection'),
-        actions: [
-          IconButton(
-            tooltip: 'Switch camera',
-            onPressed: _cameras.length > 1 ? _switchCamera : null,
-            icon: const Icon(Icons.cameraswitch),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Center(child: Text('${_fps.toStringAsFixed(1)} FPS')),
-          ),
-        ],
-      ),
+      backgroundColor: Colors.black,
       body: _initializing
           ? const Center(child: CircularProgressIndicator())
           : _error != null && camera == null
               ? Center(child: Padding(padding: const EdgeInsets.all(16), child: Text(_error!)))
-              : Column(
+              : Stack(
                   children: [
-                    Expanded(
-                      child: camera != null && camera.value.isInitialized
-                          ? Center(
-                              child: AspectRatio(
-                                aspectRatio: _isLandscape(camera.value.deviceOrientation)
-                                    ? camera.value.aspectRatio
-                                    : 1 / camera.value.aspectRatio,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    CameraPreview(camera),
-                                    CustomPaint(
-                                      painter: DetectionPainter(
-                                        detections: _detections,
-                                        imageWidth: _imageWidth,
-                                        imageHeight: _imageHeight,
-                                      ),
-                                    ),
-                                  ],
+                    if (camera != null && camera.value.isInitialized)
+                      Positioned.fill(
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          child: SizedBox(
+                            width: frameWidth,
+                            height: frameHeight,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CameraPreview(camera),
+                                CustomPaint(
+                                  painter: DetectionPainter(
+                                    detections: _detections,
+                                    imageWidth: _imageWidth,
+                                    imageHeight: _imageHeight,
+                                  ),
                                 ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      const Center(child: Text('Camera not ready')),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SafeArea(
+                        bottom: false,
+                        child: Row(
+                          children: [
+                            Container(
+                              margin: const EdgeInsets.all(8),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                            )
-                          : const Center(child: Text('Camera not ready')),
+                              child: Text(
+                                '${_fps.toStringAsFixed(1)} FPS',
+                                style: const TextStyle(color: Colors.white, fontSize: 12),
+                              ),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              tooltip: 'Switch camera',
+                              onPressed: _cameras.length > 1 ? _switchCamera : null,
+                              icon: const Icon(Icons.cameraswitch, color: Colors.white),
+                            ),
+                            IconButton(
+                              tooltip: _controlsVisible ? 'Hide controls' : 'Show controls',
+                              onPressed: () => setState(
+                                  () => _controlsVisible = !_controlsVisible),
+                              icon: Icon(
+                                _controlsVisible ? Icons.visibility_off : Icons.visibility,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    _buildPanel(),
+                    if (_controlsVisible)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: _buildPanel(),
+                      ),
                   ],
                 ),
     );
@@ -379,8 +351,11 @@ class _DetectionPageState extends State<DetectionPage> with WidgetsBindingObserv
   Widget _buildPanel() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      color: Colors.black87,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+      ),
       child: SafeArea(
         top: false,
         child: Column(

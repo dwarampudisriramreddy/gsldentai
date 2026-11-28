@@ -7,7 +7,9 @@ Flutter Android app that runs `multiview96_640.onnx` for live camera detection u
 - Loads `assets/models/multiview96_640.onnx` via `flutter_onnxruntime`
 - Requests camera permission and opens live camera preview
 - Runs ONNX inference on camera frames and draws detection boxes
-- Prefers GPU/accelerated EPs on Android: `NNAPI -> XNNPACK -> CPU`
+- Uses HTML viewer-style letterbox preprocessing, YOLO output auto-detection, and per-class NMS
+- Switchable execution mode in the panel: `Auto`, `GPU (NNAPI)`, `CPU (XNNPACK)`; the requested EP chain and available EPs are shown
+- ONNX Runtime reports available providers, not which delegate actually ran; NNAPI may fall back to CPU/GPU/DSP internally
 
 ## Model
 

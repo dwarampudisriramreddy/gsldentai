@@ -1,0 +1,36 @@
+# Live ONNX Detection (Flutter)
+
+Flutter Android app that runs `multiview96_640.onnx` for live camera detection using `flutter_onnxruntime`.
+
+## What it does
+
+- Loads `assets/models/multiview96_640.onnx` via `flutter_onnxruntime`
+- Requests camera permission and opens live camera preview
+- Runs ONNX inference on camera frames and draws detection boxes
+- Prefers GPU/accelerated EPs on Android: `NNAPI -> XNNPACK -> CPU`
+
+## Model
+
+Current model I/O (inspected from the bundled ONNX):
+
+- Input: `images` `[1, 3, 640, 640]` float32
+- Output: `output0` `[1, 100, 8400]` float32 (YOLOv8-style: 4 box + 96 class scores)
+
+## Build APK
+
+```bash
+cd /home/sri/gsldentai/live_detection_app
+flutter pub get
+flutter build apk --release
+```
+
+APK output: `build/app/outputs/flutter-apk/app-release.apk`
+
+## Android notes
+
+- `android/app/proguard-rules.pro` keeps ONNX Runtime classes.
+- `minSdk` set to 24 for camera/plugin compatibility.
+- If NNAPI is unavailable on a device, session falls back to XNNPACK/CPU.
+# gsldentai
+# gsldentai
+# gsldentai
